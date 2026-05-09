@@ -41,16 +41,7 @@ impl ChannelState {
         Self {
             channel,
             additional_features: Default::default(),
-            config: ChannelConfig {
-                app_id,
-                logfile_name: "".into(),
-                server_config: WarpServerConfig::production(),
-                oz_config: OzConfig::production(),
-                telemetry_config: None,
-                autoupdate_config: None,
-                crash_reporting_config: None,
-                mcp_static_config: None,
-            },
+            config: ChannelConfig::personal(app_id),
         }
     }
 
@@ -85,14 +76,22 @@ impl ChannelState {
     pub fn override_server_root_url(url: impl Into<Cow<'static, str>>) -> Result<(), ParseError> {
         let url = url.into();
         Url::parse(&url)?;
-        CHANNEL_STATE.lock().config.server_config.server_root_url = url;
+        let mut state = CHANNEL_STATE.lock();
+        let Some(server_config) = state.config.server_config.as_mut() else {
+            panic!("Warp official server configuration is unavailable in this build");
+        };
+        server_config.server_root_url = url;
         Ok(())
     }
 
     pub fn override_ws_server_url(url: impl Into<Cow<'static, str>>) -> Result<(), ParseError> {
         let url = url.into();
         Url::parse(&url)?;
-        CHANNEL_STATE.lock().config.server_config.rtc_server_url = url;
+        let mut state = CHANNEL_STATE.lock();
+        let Some(server_config) = state.config.server_config.as_mut() else {
+            panic!("Warp official server configuration is unavailable in this build");
+        };
+        server_config.rtc_server_url = url;
         Ok(())
     }
 
@@ -101,16 +100,24 @@ impl ChannelState {
     ) -> Result<(), ParseError> {
         let url = url.into();
         Url::parse(&url)?;
-        CHANNEL_STATE
-            .lock()
-            .config
-            .server_config
-            .session_sharing_server_url = Some(url);
+        let mut state = CHANNEL_STATE.lock();
+        let Some(server_config) = state.config.server_config.as_mut() else {
+            panic!("Warp official server configuration is unavailable in this build");
+        };
+        server_config.session_sharing_server_url = Some(url);
         Ok(())
     }
 
     pub fn uses_staging_server() -> bool {
-        let Ok(url) = Url::parse(Self::server_root_url().as_ref()) else {
+        let server_root_url = {
+            let state = CHANNEL_STATE.lock();
+            let Some(server_config) = state.config.server_config.as_ref() else {
+                return false;
+            };
+            server_config.server_root_url.clone()
+        };
+
+        let Ok(url) = Url::parse(server_root_url.as_ref()) else {
             return false;
         };
         url.host_str() == Some("staging.warp.dev")
@@ -207,22 +214,30 @@ impl ChannelState {
             .unwrap_or_default()
     }
 
-    pub fn firebase_api_key() -> Cow<'static, str> {
+    fn server_config_or_unavailable() -> WarpServerConfig {
         CHANNEL_STATE
             .lock()
             .config
             .server_config
-            .firebase_auth_api_key
             .clone()
+            .expect("Warp official server configuration is unavailable in this build")
+    }
+
+    fn oz_config_or_unavailable() -> OzConfig {
+        CHANNEL_STATE
+            .lock()
+            .config
+            .oz_config
+            .clone()
+            .expect("Oz configuration is unavailable in this build")
+    }
+
+    pub fn firebase_api_key() -> Cow<'static, str> {
+        Self::server_config_or_unavailable().firebase_auth_api_key
     }
 
     pub fn ws_server_url() -> Cow<'static, str> {
-        CHANNEL_STATE
-            .lock()
-            .config
-            .server_config
-            .rtc_server_url
-            .clone()
+        Self::server_config_or_unavailable().rtc_server_url
     }
 
     /// Returns the HTTP(S) root URL for the RTC server. Used for HTTP endpoints
@@ -251,13 +266,13 @@ impl ChannelState {
             if #[cfg(feature = "test-util")] {
                 Some(Cow::Borrowed("fake_session_sharing_url"))
             } else {
-                CHANNEL_STATE.lock().config.server_config.session_sharing_server_url.clone()
+                Self::server_config_or_unavailable().session_sharing_server_url
             }
         }
     }
 
     pub fn oz_root_url() -> Cow<'static, str> {
-        CHANNEL_STATE.lock().config.oz_config.oz_root_url.clone()
+        Self::oz_config_or_unavailable().oz_root_url
     }
 
     pub fn server_root_url() -> Cow<'static, str> {
@@ -265,19 +280,15 @@ impl ChannelState {
             if #[cfg(feature = "test-util")] {
                 Cow::Owned(MOCK_SERVER_URL.clone())
             } else {
-                CHANNEL_STATE.lock().config.server_config.server_root_url.clone()
+                Self::server_config_or_unavailable().server_root_url
             }
         }
     }
 
     pub fn workload_audience_url() -> Cow<'static, str> {
-        let state = CHANNEL_STATE.lock();
-        match &state.config.oz_config.workload_audience_url {
-            Some(url) => url.clone(),
-            None => {
-                drop(state);
-                Self::server_root_url()
-            }
+        match Self::oz_config_or_unavailable().workload_audience_url {
+            Some(url) => url,
+            None => Self::server_root_url(),
         }
     }
 

@@ -13,9 +13,9 @@ pub struct ChannelConfig {
     pub logfile_name: Cow<'static, str>,
 
     /// Configuration for talking to Warp's servers.
-    pub server_config: WarpServerConfig,
+    pub server_config: Option<WarpServerConfig>,
     /// Configuration for Oz/ambient agents.
-    pub oz_config: OzConfig,
+    pub oz_config: Option<OzConfig>,
     /// Configuration for telemetry sending, or [`None`] if telemetry should be
     /// disabled for this build.
     pub telemetry_config: Option<TelemetryConfig>,
@@ -27,7 +27,22 @@ pub struct ChannelConfig {
     pub mcp_static_config: Option<McpStaticConfig>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+impl ChannelConfig {
+    pub fn personal(app_id: AppId) -> Self {
+        Self {
+            app_id,
+            logfile_name: "warp-oss.log".into(),
+            server_config: None,
+            oz_config: None,
+            telemetry_config: None,
+            autoupdate_config: None,
+            crash_reporting_config: None,
+            mcp_static_config: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct WarpServerConfig {
     /// The root URL for the standard server pool.
     pub server_root_url: Cow<'static, str>,
@@ -51,7 +66,7 @@ impl WarpServerConfig {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct OzConfig {
     /// Root URL for the Oz (ambient agent management) dashboard.
     pub oz_root_url: Cow<'static, str>,
